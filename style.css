@@ -86,3 +86,4 @@ dialog::backdrop{background:#0008}
 h1 a{color:inherit;text-decoration:none}.big{font-size:34px;padding:22px 0 16px}
 .text{max-width:760px;margin-inline:auto;padding-bottom:60px}.text h2{font-size:21px;margin:34px 0 6px}.text p,.text ul{margin:8px 0}.text p:first-child{margin-top:26px}.text ul{padding-left:1.3em}.text li{margin:4px 0}
 h1 small{margin-left:.5em;font-size:.75em;font-weight:700}
+.p .of{display:none}.pk{color:var(--ink,inherit);font-weight:700}

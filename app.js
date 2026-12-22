@@ -68,16 +68,22 @@ function render() {
   renderList(); if (openId) renderDetail();
 }
 // 開放割合が不明な所は混雑の補正がかからず、すいて見えやすい。そのことを必ず示す
+const parkOn = r => (r.park?.open ?? 0) + (r.park?.part ?? 0) > 0;
+function parkBox(r) {
+  const p = r.park; if (r.hold) return '<dt>パーク</dt><dd>このサイトには載せていません</dd>'; if (!p) return '<dt>パーク</dt><dd>状況は分かりません<small>公式サイトで確認してください</small></dd>';
+  const names = p.names.filter(n => n !== 'パーク'), on = p.open + p.part, live = ['open', 'partial'].includes(r.status);
+  return `<dt>パーク</dt><dd>${!on ? '閉まっています' : p.total === 1 ? '開いています' : `<b>${on}</b>${p.total ? ` / ${p.total}` : ''}${p.unit}が開いています`}${names.length ? `<small>${esc(names.join('、'))}</small>` : ''}${!on && live ? '<small>コースの途中に、アイテムだけ置いている場合があります</small>' : ''}<small>${md(p.date)} ${p.hour}時台の公式情報</small></dd>`;
+}
 const shareText = r => D.edition === 'personal' || !['open', 'partial'].includes(r.status) ? '' : openText(r.counts) || '開放コース数は不明';
 function renderList() {
   const q = $('#q').value.trim().toLowerCase(), reg = $('#region').value, sort = sortBy, only = $('#only').checked;
-  let rows = D.resorts.filter(r => (!reg || (ZONES[reg] ? ZONES[reg].includes(r.pref) : regionOf(r.pref) === reg)) && (!q || (r.name + r.pref).toLowerCase().includes(q)) && (!$('#fav').checked || favs.has(r.id)))
+  let rows = D.resorts.filter(r => (!reg || (ZONES[reg] ? ZONES[reg].includes(r.pref) : regionOf(r.pref) === reg)) && (!q || (r.name + r.pref).toLowerCase().includes(q)) && (!$('#fav').checked || favs.has(r.id)) && (!$('#park').checked || parkOn(r)))
     .map(r => ({ r, a: availability(r, date, D.today), p: guess(date, r) }));
   const maybe = rows.filter(x => x.a.due).length, unk = rows.filter(x => x.r.status === 'unknown').length, all = rows.length;
   if (only) rows = rows.filter(x => x.a.ok);
   const rank = x => x.a.ok ? 0 : x.a.ok === null ? 1 : 2, snow = x => x.r.depth ?? -1, fresh = x => Math.max(0, x.r.history[0]?.diff ?? 0);
   rows.sort((a, b) => rank(a) - rank(b) || (sort === 'quiet' ? (a.p?.x ?? 9) - (b.p?.x ?? 9) || snow(b) - snow(a) : sort === 'snow' ? snow(b) - snow(a) : fresh(b) - fresh(a) || snow(b) - snow(a)));
-  $('#count').textContent = `${rows.length}か所` + (rows.length < all ? `（${all}か所中）` : '') + (only && maybe ? `。ほかに${maybe}か所が、この日までに開く予定` : '') + (only && unk && D.edition !== 'personal' ? `。${unk}か所は営業しているか${STATIC ? 'ここでは分からず' : '読み取れず'}、のせていません` : '');
+  $('#count').textContent = `${rows.length}か所` + (rows.length < all ? `（${all}か所中）` : '') + (only && maybe ? `。ほかに${maybe}か所が、この日までに開く予定` : '') + (only && unk && D.edition !== 'personal' ? `。${unk}か所は営業しているか${STATIC ? 'ここでは分からず' : '読み取れず'}、のせていません` : '') + ($('#park').checked ? `。パークの状況が分かるのは、全国で${D.resorts.filter(r => r.park).length}か所だけです` : '');
   for (const b of $('#sort').children) b.setAttribute('aria-pressed', b.dataset.s === sort);
   const no = x => x.a.ok === false || !x.p, key = x => no(x) ? 'no' : x.a.ok === null ? 'na' : x.p.level.n, size = {}; rows.forEach(x => size[key(x)] = (size[key(x)] ?? 0) + 1);
   let was = null;
@@ -85,11 +91,11 @@ function renderList() {
     const { r, a, p } = x, w = r.forecast.find(f => f.date === date), df = r.history[0]?.diff, c = r.counts, k = key(x), grouped = sort === 'quiet';
     const head = grouped && k !== was ? `<li class="g${k > 3 ? ' hot' : ''}">${k === 'no' ? '滑れない見込み' : k === 'na' ? '営業するか未確認' : men(k) + p.level.name}<small>${size[k]}か所</small></li>` : ''; was = k;
     const live = ['open', 'partial'].includes(r.status), u = c?.unit === 'リフト' ? '本' : c?.unit;
-    return `${head}<li><button type="button" class="row" data-id="${r.id}"><span class="nm">${favs.has(r.id) ? '★ ' : ''}${esc(r.name)}<small>${esc(r.pref)}${/^(現在)?営業中$/.test(a.text) ? '' : ` ${esc(a.text)}`}</small></span>
+    return `${head}<li><button type="button" class="row" data-id="${r.id}"><span class="nm">${favs.has(r.id) ? '★ ' : ''}${esc(r.name)}<small>${esc(r.pref)}${/^(現在)?営業中$/.test(a.text) ? '' : ` ${esc(a.text)}`}${parkOn(r) ? ' <span class="pk">パークあり</span>' : ''}</small></span>
 <span class="co">${!live ? '' : c?.total ? `<b>${c.open}</b>/${c.total}${c.unit === 'リフト' ? '本のリフト' : u}${c.part ? `<em>一部だけ ${c.part}</em>` : ''}` : '<span class="un">コース数不明</span>'}</span>
 ${pole(r.depth, df > 0 ? `<small>前日+${df}</small>` : '')}<span class="wx">${esc(w?.weather ?? '')}</span>
 <span class="x${no(x) ? '' : hot(p.level)}">${no(x) ? '<span class="un">予想なし</span>' : `${grouped && k !== 'na' ? '' : men(p.level.n) + `<span class="sr">${p.level.name} </span>`}<b>${nice(p.x)}</b>倍`}</span></button></li>`;
-  }).join('') || `<li class="empty">${D.resorts.length ? `あてはまるスキー場がありません。${only ? '「滑れる所だけ」を外すと、オープン前の所も出ます。' : ''}` : '各スキー場の情報を集めています。1分ほどで出ます。'}</li>`;
+  }).join('') || `<li class="empty">${D.resorts.length ? `あてはまるスキー場がありません。${$('#park').checked ? 'いま開いているパークは見つかりませんでした。' : ''}${only ? '「滑れる所だけ」を外すと、オープン前の所も出ます。' : ''}` : '各スキー場の情報を集めています。1分ほどで出ます。'}</li>`;
 }
 const ZONES = { '関西': ['滋賀県', '京都府', '大阪府', '兵庫県', '奈良県', '和歌山県'], '奥美濃（岐阜）': ['岐阜県'] }; // 地域より細かい絞り込み
 function courseBox(r) { // 1コースを1本の印で示す
@@ -111,7 +117,7 @@ function renderDetail() {
   $('#detail').innerHTML = `<div class="dh"><button type="button" data-a="fav" aria-pressed="${favs.has(r.id)}">${favs.has(r.id) ? '★ お気に入りから外す' : 'お気に入りに入れる'}</button><button type="button" data-a="close">閉じる</button></div><div class="d"><h2 id="dname">${esc(r.name)}</h2>
 <p class="now">${esc(r.pref)}、${r.label === '-' && r.note ? '' : `${esc(r.label === '-' ? '営業状況は不明' : r.label)}。`}${r.url || STATIC ? `${r.note ? `${esc(r.note)}。` : ''}${r.updated ? `公式の更新は${esc(r.updated.slice(5).replace('-', '/'))}。` : ''}${r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noreferrer">公式サイトを見る</a>` : ''}` : `営業予定 ${term(r.openDate)}〜${term(r.closeDate)}。<a href="https://surfsnow.jp/guide/htm/${r.id}we.htm" target="_blank" rel="noreferrer">詳しい積雪と天気</a>`}</p>
 ${!p ? '' : `<div class="verdict${tone(p.level.n)}"><p>${md(date)}（${wd(date)}）の予想</p><strong>${p.level.name}${men(p.level.n)}</strong><p>このスキー場の普段の日の約${nice(p.x)}倍${a.ok ? '' : `。ただし${r.hold ? '営業しているかは未確認' : esc(a.text)}`}</p></div>`}
-<dl class="facts">${D.edition !== 'personal' ? courseBox(r) : ''}<dt>積雪</dt><dd>${r.hold ? 'このサイトには載せていません' : pole(r.depth)}${r.depths?.length > 1 ? `<small>${esc(r.depths.map(d => `${d.place} ${d.cm}cm`).join('、'))}</small>` : ''}</dd></dl>
+<dl class="facts">${D.edition !== 'personal' ? courseBox(r) + parkBox(r) : ''}<dt>積雪</dt><dd>${r.hold ? 'このサイトには載せていません' : pole(r.depth)}${r.depths?.length > 1 ? `<small>${esc(r.depths.map(d => `${d.place} ${d.cm}cm`).join('、'))}</small>` : ''}</dd></dl>
 ${!p ? '' : `<h3>なぜこの予想か</h3><ul class="why"><li class="hd" aria-hidden="true"><span></span><span><span>空く</span><span>混む</span></span><span></span></li>${p.reasons.map(([t, f]) => `<li><span>${esc(t)}</span>${bar(f)}<b>×${f.toFixed(2)}</b></li>`).join('')}</ul>${shareText(r) === '開放コース数は不明' ? '<p class="note">開いているコース数が読み取れないので、予想に入っていません。コースが少ない時期は、これより混むかもしれません。</p>' : ''}`}
 ${r.hold ? '<p class="note">積雪と開いているコース数は、この予想に入っていません。</p>' : ''}
 <div class="mh"><h3>${+month.slice(5)}月の混み方</h3><button type="button" data-a="prev" ${month <= D.today.slice(0, 7) || month <= `${s}-11` ? 'disabled' : ''}>前の月</button><button type="button" data-a="next" ${month >= `${s + 1}-05` ? 'disabled' : ''}>次の月</button></div><div class="cal">${calendar(r)}</div>
@@ -129,7 +135,7 @@ $('#region').value = store.get('region', '');
 const setDate = d => { if (d && d >= D.today && inSeason(d)) { date = d; month = d.slice(0, 7); } render(); };
 $('#strip').onclick = e => { const b = e.target.closest('[data-d]'); if (b) setDate(b.dataset.d); };
 $('#date').onchange = e => setDate(e.target.value);
-for (const id of ['#q', '#region', '#only', '#fav']) $(id).addEventListener('input', () => { store.set('region', $('#region').value); if (D) renderList(); });
+for (const id of ['#q', '#region', '#only', '#fav', '#park']) $(id).addEventListener('input', () => { store.set('region', $('#region').value); if (D) renderList(); });
 $('#sort').onclick = e => { const b = e.target.closest('[data-s]'); if (b && D) { sortBy = b.dataset.s; renderList(); } };
 $('#list').onclick = e => { const b = e.target.closest('[data-id]'); if (!b) return; openId = b.dataset.id; month = date.slice(0, 7); $('#detail').innerHTML = ''; renderDetail(); $('#detail').showModal(); $('#detail').scrollTop = 0; };
 $('#detail').addEventListener('close', () => { openId = null; });
